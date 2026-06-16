@@ -1,521 +1,449 @@
-import React, { useEffect, useState } from "react";
+import AsyncStorage from "@react-native-async-storage/async-storage";
+import React, { useEffect, useMemo, useState } from "react";
 import {
   Alert,
   FlatList,
+  Linking,
+  Platform,
   StyleSheet,
   Text,
   TextInput,
-  TouchableOpacity,
   View,
 } from "react-native";
-import AsyncStorage from "@react-native-async-storage/async-storage";
-import { useFocusEffect } from "@react-navigation/native";
 
 import {
+  BloomButton,
   BloomCard,
   BloomChip,
   BloomScreen,
   BloomText,
   useBloomColors,
 } from "@/components/bloom-ui";
-import { useAuth } from "@/context/AuthContext";
 
-const BASE_HABITS_KEY = "bloom_habits_v2";
-const PROFILE_NAME_KEY = "bloom_profile_name";
+const WEATHER_RECORDS_KEY = "weather_records_v1";
+const OPEN_METEO_FORECAST = "https://api.open-meteo.com/v1/forecast";
+const OPEN_METEO_GEOCODE = "https://geocoding-api.open-meteo.com/v1/search";
 
-const initialHabits = [
-  { id: "l1_water", icon: "💧", name: "Drink water", detail: "5 oz or small bottle", level: 1 as const, streak: 0, count: 0 },
-  { id: "l1_sleep", icon: "🌙", name: "Sleep before midnight", detail: "Aim for 7-8 hours", level: 1 as const, streak: 0, count: 0 },
-  { id: "l1_reading", icon: "📖", name: "Read", detail: "10-15 minutes", level: 1 as const, streak: 0, count: 0 },
-  { id: "l1_movement", icon: "🚶", name: "Move your body", detail: "Walk, gym, or sports", level: 1 as const, streak: 0, count: 0 },
-  { id: "l1_breath", icon: "🧘", name: "Mindful breathing", detail: "3-5 quiet minutes", level: 1 as const, streak: 0, count: 0 },
-  { id: "l2_meal", icon: "🥗", name: "Balanced meal", detail: "Protein, fiber, color", level: 2 as const, streak: 0, count: 0 },
-  { id: "l2_skincare", icon: "✨", name: "Skincare routine", detail: "AM or PM", level: 2 as const, streak: 0, count: 0 },
-  { id: "l2_plan", icon: "🗓️", name: "Plan your day", detail: "Two-minute reset", level: 2 as const, streak: 0, count: 0 },
-  { id: "l2_screen_break", icon: "📵", name: "Screen break", detail: "15 minutes off-phone", level: 2 as const, streak: 0, count: 0 },
-  { id: "l2_vitamins", icon: "💊", name: "Take vitamins", detail: "Supplements or meds", level: 2 as const, streak: 0, count: 0 },
-  { id: "l3_skill", icon: "🎯", name: "Skill learning", detail: "10-15 focused minutes", level: 3 as const, streak: 0, count: 0 },
-  { id: "l3_tidy", icon: "🧹", name: "Tidy space", detail: "Two-minute reset", level: 3 as const, streak: 0, count: 0 },
-  { id: "l3_fresh_air", icon: "🌿", name: "Step outside", detail: "Fresh air break", level: 3 as const, streak: 0, count: 0 },
-  { id: "l3_no_social", icon: "🔕", name: "No social window", detail: "Protect one focus block", level: 3 as const, streak: 0, count: 0 },
-  { id: "l3_podcast", icon: "🎧", name: "Educational audio", detail: "Podcast or lesson", level: 3 as const, streak: 0, count: 0 },
-];
-
-type Habit = (typeof initialHabits)[number];
-type HabitLevel = 1 | 2 | 3 | 4;
-type EditableHabit = Habit & {
-  isCustom?: boolean;
-  lastCompletedDate?: string;
+type WeatherDay = {
+  date: string;
+  max: number;
+  min: number;
+  code: number;
+  wind: number;
+  rain: number;
 };
 
-const habitIcons = Object.fromEntries(
-  initialHabits.map((habit) => [habit.id, habit.icon])
-) as Record<string, string>;
+type WeatherRecord = {
+  id: string;
+  locationName: string;
+  latitude: number;
+  longitude: number;
+  startDate: string;
+  endDate: string;
+  createdAt: string;
+  notes: string;
+  days: WeatherDay[];
+};
 
-const BLOOM_TIPS = [
-  "Keep a water bottle near the place you study most.",
-  "A steady sleep schedule beats one perfect night.",
-  "Tiny habits are easier to repeat when they take under two minutes.",
-  "A short walk can reset your mood faster than waiting it out.",
-  "Put your next healthy action where your future self can see it.",
-];
+type ForecastResponse = {
+  current_weather?: {
+    temperature: number;
+    windspeed: number;
+    weathercode: number;
+    time: string;
+  };
+  daily?: {
+    time: string[];
+    temperature_2m_max: number[];
+    temperature_2m_min: number[];
+    weathercode: number[];
+    windspeed_10m_max: number[];
+    precipitation_probability_max: number[];
+  };
+};
+
+type GeocodeResult = {
+  name: string;
+  latitude: number;
+  longitude: number;
+  country?: string;
+  admin1?: string;
+};
+
+const todayKey = new Date().toISOString().slice(0, 10);
+const fiveDaysFromNow = getDateOffset(4);
 
 export default function HomeScreen() {
-  const { user } = useAuth();
   const colors = useBloomColors();
-  const habitsKey = user ? `${BASE_HABITS_KEY}_${user.uid}` : BASE_HABITS_KEY;
-
-  const [habits, setHabits] = useState<EditableHabit[]>(initialHabits);
-  const [loading, setLoading] = useState(true);
-  const [tipIndex, setTipIndex] = useState(0);
-  const [selectedLevel, setSelectedLevel] = useState<HabitLevel>(1);
-  const [highlightedIds, setHighlightedIds] = useState<string[]>([]);
-  const [profileName, setProfileName] = useState("friend");
-  const [toast, setToast] = useState("");
-  const [newHabitName, setNewHabitName] = useState("");
-  const [newHabitLevel, setNewHabitLevel] = useState<1 | 2 | 3>(1);
-  const [editingHabitId, setEditingHabitId] = useState<string | null>(null);
-  const [editingHabitName, setEditingHabitName] = useState("");
+  const [location, setLocation] = useState("Boca Raton");
+  const [startDate, setStartDate] = useState(todayKey);
+  const [endDate, setEndDate] = useState(fiveDaysFromNow);
+  const [forecast, setForecast] = useState<WeatherRecord | null>(null);
+  const [records, setRecords] = useState<WeatherRecord[]>([]);
+  const [loading, setLoading] = useState(false);
+  const [message, setMessage] = useState("");
+  const [editingId, setEditingId] = useState<string | null>(null);
+  const [editingNotes, setEditingNotes] = useState("");
 
   useEffect(() => {
-    let isActive = true;
-
-    (async () => {
-      try {
-        setLoading(true);
-        const raw = await AsyncStorage.getItem(habitsKey);
-        if (!isActive) return;
-        const nextHabits = raw ? hydrateHabits(JSON.parse(raw)) : initialHabits;
-        const resetHabits = resetCountsForNewDay(nextHabits);
-        setHabits(resetHabits);
-        if (JSON.stringify(nextHabits) !== JSON.stringify(resetHabits)) {
-          await AsyncStorage.setItem(habitsKey, JSON.stringify(resetHabits));
-        }
-      } catch (e) {
-        console.log("Error loading habits", e);
-        if (isActive) setHabits(initialHabits);
-      } finally {
-        if (isActive) setLoading(false);
-      }
-    })();
-
+    let active = true;
+    AsyncStorage.getItem(WEATHER_RECORDS_KEY)
+      .then((raw) => {
+        if (active && raw) setRecords(JSON.parse(raw));
+      })
+      .catch(() => setMessage("Saved weather history could not be loaded."));
     return () => {
-      isActive = false;
+      active = false;
     };
-  }, [habitsKey]);
-
-  useFocusEffect(
-    React.useCallback(() => {
-      let isActive = true;
-
-      (async () => {
-        try {
-          const savedName = await AsyncStorage.getItem(PROFILE_NAME_KEY);
-          if (isActive && savedName?.trim()) {
-            setProfileName(savedName.trim());
-          }
-        } catch (e) {
-          console.log("Error loading profile name", e);
-        }
-      })();
-
-      return () => {
-        isActive = false;
-      };
-    }, [])
-  );
-
-  useEffect(() => {
-    const interval = setInterval(() => {
-      setTipIndex((prev) => (prev + 1) % BLOOM_TIPS.length);
-    }, 30_000);
-    return () => clearInterval(interval);
   }, []);
 
-  async function saveHabits(next: EditableHabit[]) {
-    setHabits(next);
+  async function saveRecords(next: WeatherRecord[]) {
+    setRecords(next);
+    await AsyncStorage.setItem(WEATHER_RECORDS_KEY, JSON.stringify(next));
+  }
+
+  async function searchWeather() {
+    const cleanLocation = location.trim();
+    const validation = validateSearch(cleanLocation, startDate, endDate);
+    if (validation) {
+      setMessage(validation);
+      return;
+    }
+
+    setLoading(true);
+    setMessage("");
     try {
-      await AsyncStorage.setItem(habitsKey, JSON.stringify(next));
-    } catch (e) {
-      console.log("Error saving habits", e);
+      const place = await geocodeLocation(cleanLocation);
+      const nextForecast = await fetchWeatherRecord(place, startDate, endDate);
+      setForecast(nextForecast);
+    } catch (error) {
+      setForecast(null);
+      setMessage(error instanceof Error ? error.message : "Weather request failed.");
+    } finally {
+      setLoading(false);
     }
   }
 
-  const completedHabits = habits.filter((h) => (h.count ?? 0) > 0).length;
-  const totalHabits = habits.length || 1;
-  const completionPercent = Math.round((completedHabits / totalHabits) * 100);
-  const totalActions = habits.reduce((sum, h) => sum + (h.count ?? 0), 0);
-  const healthinessPercent = Math.max(0, Math.min(totalActions / 20, 1));
-  const remainingHabits = Math.max(0, totalHabits - completedHabits);
-  const bestStreak = habits.reduce((best, habit) => Math.max(best, habit.streak), 0);
-  const topHabit = [...habits].sort((a, b) => (b.count ?? 0) - (a.count ?? 0))[0];
-  const focusHabit =
-    habits.find((habit) => (habit.count ?? 0) === 0 && habit.level === selectedLevel) ??
-    habits.find((habit) => (habit.count ?? 0) === 0) ??
-    habits[0];
-  const visibleHabits: EditableHabit[] =
-    selectedLevel === 4 ? [] : habits.filter((h) => h.level === selectedLevel);
-
-  function incrementHabit(id: string) {
-    const tappedHabit = habits.find((habit) => habit.id === id);
-    const today = getDateKey();
-    const yesterday = getDateKey(-1);
-    const updated = habits.map((h) =>
-      h.id === id
-        ? {
-            ...h,
-            count: (h.count ?? 0) + 1,
-            streak:
-              h.lastCompletedDate === today
-                ? h.streak
-                : h.lastCompletedDate === yesterday
-                  ? h.streak + 1
-                  : 1,
-            lastCompletedDate: today,
-          }
-        : h
-    );
-    saveHabits(updated);
-    setToast(`Nice. ${tappedHabit?.name ?? "Habit"} logged.`);
-
-    setHighlightedIds((prev) => (prev.includes(id) ? prev : [...prev, id]));
-    setTimeout(() => {
-      setHighlightedIds((prev) => prev.filter((x) => x !== id));
-    }, 160);
-    setTimeout(() => {
-      setToast("");
-    }, 2200);
-  }
-
-  function resetToday() {
-    saveHabits(habits.map((h) => ({ ...h, count: 0 })));
-  }
-
-  function addCustomHabit() {
-    const name = newHabitName.trim();
-    if (!name) {
-      Alert.alert("Name your habit", "Type a habit name before adding it.");
+  async function useCurrentLocation() {
+    setMessage("");
+    const nav = typeof navigator !== "undefined" ? navigator : undefined;
+    if (!nav?.geolocation) {
+      setMessage("Current location is only available in browsers with geolocation.");
       return;
     }
 
-    const customHabit: EditableHabit = {
-      id: `custom_${Date.now()}`,
-      icon: "⭐",
-      name,
-      detail: "Custom habit",
-      level: newHabitLevel,
-      streak: 0,
-      count: 0,
-      isCustom: true,
-    };
-
-    saveHabits([...habits, customHabit]);
-    setNewHabitName("");
-    setToast(`${name} added to Level ${newHabitLevel}.`);
+    setLoading(true);
+    nav.geolocation.getCurrentPosition(
+      async (position) => {
+        try {
+          const place: GeocodeResult = {
+            name: "Current location",
+            latitude: position.coords.latitude,
+            longitude: position.coords.longitude,
+          };
+          const nextForecast = await fetchWeatherRecord(place, startDate, endDate);
+          setLocation("Current location");
+          setForecast(nextForecast);
+        } catch (error) {
+          setMessage(error instanceof Error ? error.message : "Weather request failed.");
+        } finally {
+          setLoading(false);
+        }
+      },
+      () => {
+        setLoading(false);
+        setMessage("Location permission was denied or unavailable.");
+      },
+      { enableHighAccuracy: true, timeout: 10000 }
+    );
   }
 
-  function startEditingHabit(habit: EditableHabit) {
-    setEditingHabitId(habit.id);
-    setEditingHabitName(habit.name);
-  }
-
-  function saveEditedHabit(id: string) {
-    const name = editingHabitName.trim();
-    if (!name) {
-      Alert.alert("Name required", "Custom habit names cannot be empty.");
+  async function createRecord() {
+    if (!forecast) {
+      setMessage("Search for weather before saving a record.");
       return;
     }
-
-    saveHabits(
-      habits.map((habit) => (habit.id === id ? { ...habit, name } : habit))
-    );
-    setEditingHabitId(null);
-    setEditingHabitName("");
+    const next = [{ ...forecast, id: String(Date.now()) }, ...records];
+    await saveRecords(next);
+    setMessage("Weather request saved to local storage.");
   }
 
-  function deleteCustomHabit(id: string) {
-    saveHabits(habits.filter((habit) => habit.id !== id));
-    if (editingHabitId === id) {
-      setEditingHabitId(null);
-      setEditingHabitName("");
-    }
+  async function deleteRecord(id: string) {
+    await saveRecords(records.filter((record) => record.id !== id));
+    setMessage("Saved weather request deleted.");
   }
 
-  const renderHabit = ({ item }: { item: EditableHabit }) => {
-    const isHighlighted = highlightedIds.includes(item.id);
-    const isEditing = editingHabitId === item.id;
-
-    return (
-      <View
-        style={[
-          styles.habitCard,
-          {
-            backgroundColor: isHighlighted ? colors.primarySoft : colors.surface,
-            borderColor: isHighlighted ? colors.primary : colors.border,
-          },
-        ]}
-      >
-        <TouchableOpacity
-          style={styles.habitTapArea}
-          activeOpacity={0.86}
-          onPress={() => !isEditing && incrementHabit(item.id)}
-        >
-          <View style={styles.habitIcon}>
-            <Text style={styles.habitEmoji}>
-              {item.icon ?? habitIcons[item.id] ?? "🌱"}
-            </Text>
-          </View>
-          <View style={styles.habitBody}>
-            {isEditing ? (
-              <TextInput
-                style={[
-                  styles.inlineInput,
-                  {
-                    borderColor: colors.border,
-                    backgroundColor: colors.surfaceMuted,
-                    color: colors.text,
-                  },
-                ]}
-                value={editingHabitName}
-                onChangeText={setEditingHabitName}
-                autoFocus
-              />
-            ) : (
-              <BloomText variant="section">{item.name}</BloomText>
-            )}
-            <BloomText muted variant="small">
-              {item.detail} | {item.streak} day streak
-            </BloomText>
-          </View>
-          <View style={[styles.countPill, { backgroundColor: colors.surfaceMuted }]}>
-            <BloomText variant="label">{item.count ?? 0}</BloomText>
-          </View>
-        </TouchableOpacity>
-          {isCustomHabit(item) ? (
-          <View style={[styles.customActions, { borderTopColor: colors.border }]}>
-            {isEditing ? (
-              <TouchableOpacity
-                style={styles.customActionButton}
-                onPress={() => saveEditedHabit(item.id)}
-              >
-                <Text style={[styles.customActionText, { color: colors.primary }]}>
-                  Save
-                </Text>
-              </TouchableOpacity>
-            ) : (
-              <TouchableOpacity
-                style={styles.customActionButton}
-                onPress={() => startEditingHabit(item)}
-              >
-                <Text style={[styles.customActionText, { color: colors.primary }]}>
-                  Edit
-                </Text>
-              </TouchableOpacity>
-            )}
-            <TouchableOpacity
-              style={styles.customActionButton}
-              onPress={() => deleteCustomHabit(item.id)}
-            >
-              <Text style={[styles.customActionText, { color: colors.danger }]}>
-                Delete
-              </Text>
-            </TouchableOpacity>
-          </View>
-        ) : null}
-      </View>
+  async function updateNotes(id: string) {
+    const notes = editingNotes.trim();
+    const next = records.map((record) =>
+      record.id === id ? { ...record, notes } : record
     );
-  };
+    await saveRecords(next);
+    setEditingId(null);
+    setEditingNotes("");
+    setMessage("Saved weather request updated.");
+  }
+
+  function beginEdit(record: WeatherRecord) {
+    setEditingId(record.id);
+    setEditingNotes(record.notes);
+  }
+
+  function exportJson() {
+    const output = JSON.stringify(records, null, 2);
+    setMessage(output);
+  }
+
+  function exportCsv() {
+    const header = "location,startDate,endDate,createdAt,notes,averageHigh";
+    const rows = records.map((record) => {
+      const averageHigh = average(record.days.map((day) => day.max)).toFixed(1);
+      return [
+        record.locationName,
+        record.startDate,
+        record.endDate,
+        record.createdAt,
+        record.notes,
+        averageHigh,
+      ]
+        .map(csvCell)
+        .join(",");
+    });
+    setMessage([header, ...rows].join("\n"));
+  }
+
+  const current = forecast?.days[0];
+  const savedCount = records.length;
+  const forecastSummary = useMemo(() => {
+    if (!forecast) return "Search a city, ZIP code, landmark, or use your browser location.";
+    const averageHigh = average(forecast.days.map((day) => day.max)).toFixed(1);
+    return `${forecast.locationName} averages ${averageHigh}°F highs for this range.`;
+  }, [forecast]);
 
   return (
     <BloomScreen style={styles.screen}>
       <FlatList
-        data={loading ? [] : visibleHabits}
+        data={records}
         keyExtractor={(item) => item.id}
-        renderItem={renderHabit}
         showsVerticalScrollIndicator={false}
         ListHeaderComponent={
           <View>
-            <BloomText variant="hero">{getGreeting()}, {profileName}</BloomText>
+            <BloomText variant="label" muted>
+              AI Engineer Intern Technical Assessment
+            </BloomText>
+            <BloomText variant="hero" style={styles.hero}>
+              WeatherDesk
+            </BloomText>
             <BloomText muted style={styles.subtitle}>
-              Let&apos;s make today a little better.
+              Built by Anthony for PM Accelerator. PM Accelerator helps product
+              professionals grow through education, community, and career support.
             </BloomText>
 
-            <BloomCard
-              style={[
-                styles.summaryCard,
-                {
-                  backgroundColor: colors.primarySoft,
-                  borderColor: colors.primary,
-                },
-              ]}
-            >
-              <View style={styles.summaryTop}>
-                <View>
-                  <BloomText variant="label" muted>
-                    Today&apos;s progress
-                  </BloomText>
-                  <BloomText variant="hero" style={{ color: colors.primary }}>
-                    {completionPercent}%
-                  </BloomText>
-                </View>
-                <View style={styles.actionsBox}>
-                  <BloomText variant="title">{totalActions}</BloomText>
-                  <BloomText muted variant="small">
-                    actions today
-                  </BloomText>
-                </View>
-              </View>
-              <View style={[styles.progressTrack, { backgroundColor: colors.surfaceMuted }]}>
-                <View
-                  style={[
-                    styles.progressFill,
-                    {
-                      width: `${healthinessPercent * 100}%`,
-                      backgroundColor: colors.primary,
-                    },
-                  ]}
-                />
-              </View>
-              <View style={styles.summaryFooter}>
-                <BloomText muted variant="small">
-                  {remainingHabits === 0
-                    ? "Every habit has a little progress today."
-                    : `${remainingHabits} gentle wins still waiting.`}
-                </BloomText>
-                <TouchableOpacity onPress={resetToday}>
-                  <Text style={[styles.resetLink, { color: colors.danger }]}>
-                    Reset
-                  </Text>
-                </TouchableOpacity>
-              </View>
-              <View style={styles.dashboardStats}>
-                <View style={[styles.miniStat, { backgroundColor: colors.surface }]}>
-                  <BloomText variant="label">{bestStreak}</BloomText>
-                  <BloomText muted variant="small">
-                    best streak
-                  </BloomText>
-                </View>
-                <View style={[styles.miniStat, { backgroundColor: colors.surface }]}>
-                  <BloomText variant="label">
-                    {topHabit ? topHabit.icon ?? "🌱" : "🌱"}
-                  </BloomText>
-                  <BloomText muted variant="small" style={styles.miniStatText}>
-                    {topHabit ? topHabit.name : "favorite"}
-                  </BloomText>
-                </View>
-              </View>
-              <View style={[styles.tipStrip, { backgroundColor: colors.surface }]}>
-                <BloomText variant="label" muted>
-                  Tiny idea
-                </BloomText>
-                <BloomText style={styles.tipText}>{BLOOM_TIPS[tipIndex]}</BloomText>
-              </View>
-            </BloomCard>
-
-            <View style={styles.statGrid}>
-              <BloomCard muted style={styles.statCard}>
-                <BloomText variant="label" muted>
-                  Best streak
-                </BloomText>
-                <BloomText variant="title">{bestStreak} days</BloomText>
-              </BloomCard>
-              <BloomCard muted style={styles.statCard}>
-                <BloomText variant="label" muted>
-                  Favorite today
-                </BloomText>
-                <BloomText variant="section" style={styles.statName}>
-                  {topHabit ? `${topHabit.icon ?? "🌱"} ${topHabit.name}` : "None yet"}
-                </BloomText>
-              </BloomCard>
-            </View>
-
-            {focusHabit ? (
-              <BloomCard style={styles.focusCard}>
-                <BloomText variant="label" muted>
-                  Today&apos;s focus
-                </BloomText>
-                <BloomText variant="section" style={styles.focusTitle}>
-                  {(focusHabit.icon ?? "🌱") + " " + focusHabit.name}
-                </BloomText>
-                <BloomText muted>{focusHabit.detail}</BloomText>
-              </BloomCard>
-            ) : null}
-
-            {toast ? (
-              <BloomCard muted style={styles.toastCard}>
-                <BloomText>{toast}</BloomText>
-              </BloomCard>
-            ) : null}
-
-            <BloomCard muted style={styles.tipCard}>
-              <BloomText variant="label" muted>
-                Tiny idea
-              </BloomText>
-              <BloomText style={styles.tipText}>{BLOOM_TIPS[tipIndex]}</BloomText>
-            </BloomCard>
-
-            <BloomCard style={styles.customCard}>
-              <BloomText variant="section">Create your own habit</BloomText>
+            <BloomCard style={styles.searchCard}>
+              <BloomText variant="section">Search weather</BloomText>
               <TextInput
                 style={[
-                  styles.customInput,
+                  styles.input,
                   {
                     borderColor: colors.border,
                     backgroundColor: colors.surfaceMuted,
                     color: colors.text,
                   },
                 ]}
-                placeholder="Example: Stretch for 5 minutes"
+                placeholder="City, ZIP, landmark, or town"
                 placeholderTextColor={colors.muted}
-                value={newHabitName}
-                onChangeText={setNewHabitName}
+                value={location}
+                onChangeText={setLocation}
               />
-              <BloomChip label="Add to my day" active onPress={addCustomHabit} />
-              <View style={styles.levelRow}>
-                {[1, 2, 3].map((level) => (
-                  <BloomChip
-                    key={level}
-                    label={`Level ${level}`}
-                    active={newHabitLevel === level}
-                    onPress={() => setNewHabitLevel(level as 1 | 2 | 3)}
-                    style={styles.levelChip}
-                  />
-                ))}
+              <View style={styles.dateRow}>
+                <TextInput
+                  style={[
+                    styles.dateInput,
+                    {
+                      borderColor: colors.border,
+                      backgroundColor: colors.surfaceMuted,
+                      color: colors.text,
+                    },
+                  ]}
+                  value={startDate}
+                  onChangeText={setStartDate}
+                  placeholder="YYYY-MM-DD"
+                  placeholderTextColor={colors.muted}
+                />
+                <TextInput
+                  style={[
+                    styles.dateInput,
+                    {
+                      borderColor: colors.border,
+                      backgroundColor: colors.surfaceMuted,
+                      color: colors.text,
+                    },
+                  ]}
+                  value={endDate}
+                  onChangeText={setEndDate}
+                  placeholder="YYYY-MM-DD"
+                  placeholderTextColor={colors.muted}
+                />
+              </View>
+              <View style={styles.actionRow}>
+                <BloomButton style={styles.actionButton} onPress={searchWeather} disabled={loading}>
+                  {loading ? "Loading..." : "Get weather"}
+                </BloomButton>
+                <BloomButton
+                  style={styles.actionButton}
+                  variant="secondary"
+                  onPress={useCurrentLocation}
+                  disabled={loading}
+                >
+                  Current location
+                </BloomButton>
               </View>
             </BloomCard>
 
-            <View style={styles.levelRow}>
-              {[1, 2, 3, 4].map((level) => (
-                <BloomChip
-                  key={level}
-                  label={`Level ${level}`}
-                  active={selectedLevel === level}
-                  onPress={() => setSelectedLevel(level as HabitLevel)}
-                  style={styles.levelChip}
-                />
-              ))}
-            </View>
+            <BloomCard muted style={styles.summaryCard}>
+              <BloomText variant="label" muted>
+                User guidance
+              </BloomText>
+              <BloomText style={styles.summaryText}>{forecastSummary}</BloomText>
+              <BloomText muted variant="small" style={styles.summaryText}>
+                Check rain chance, wind, and the lowest temperature before travel.
+                Those details often matter more than the headline temperature.
+              </BloomText>
+            </BloomCard>
 
-            {selectedLevel === 4 ? (
-              <BloomCard style={styles.comingSoonCard}>
-                <BloomText variant="section">Level 4 is coming soon</BloomText>
-                <BloomText muted>
-                  Deeper sleep tracking, structured workouts, and more mental
-                  health tools can live here later.
-                </BloomText>
+            {message ? (
+              <BloomCard
+                muted
+                style={[
+                  styles.messageCard,
+                  { borderColor: message.includes("\n") ? colors.border : colors.primary },
+                ]}
+              >
+                <BloomText variant="small">{message}</BloomText>
               </BloomCard>
-            ) : (
-              <BloomText variant="section" style={styles.sectionHeading}>
-                {`Level ${selectedLevel} habits`}
-              </BloomText>
-            )}
+            ) : null}
 
-            {loading && (
-              <BloomText muted style={styles.loadingText}>
-                Loading habits...
+            {forecast && current ? (
+              <BloomCard style={styles.weatherCard}>
+                <View style={styles.weatherHeader}>
+                  <View>
+                    <BloomText variant="label" muted>
+                      Current weather
+                    </BloomText>
+                    <BloomText variant="title">{forecast.locationName}</BloomText>
+                  </View>
+                  <Text style={styles.weatherIcon}>{weatherIcon(current.code)}</Text>
+                </View>
+                <BloomText variant="hero" style={{ color: colors.primary }}>
+                  {Math.round(current.max)}° / {Math.round(current.min)}°F
+                </BloomText>
+                <BloomText muted>
+                  {weatherLabel(current.code)}. Wind up to {Math.round(current.wind)} mph.
+                </BloomText>
+                <View style={styles.linkRow}>
+                  <BloomChip
+                    label="Map"
+                    onPress={() => openUrl(mapUrl(forecast))}
+                  />
+                  <BloomChip
+                    label="YouTube"
+                    onPress={() => openUrl(youtubeUrl(forecast.locationName))}
+                  />
+                  <BloomChip label="Save request" active onPress={createRecord} />
+                </View>
+              </BloomCard>
+            ) : null}
+
+            {forecast ? (
+              <View style={styles.forecastGrid}>
+                {forecast.days.slice(0, 5).map((day) => (
+                  <View
+                    key={day.date}
+                    style={[
+                      styles.dayCard,
+                      {
+                        backgroundColor: colors.surface,
+                        borderColor: colors.border,
+                      },
+                    ]}
+                  >
+                    <Text style={styles.dayIcon}>{weatherIcon(day.code)}</Text>
+                    <BloomText variant="label">{formatShortDate(day.date)}</BloomText>
+                    <BloomText variant="section">
+                      {Math.round(day.max)}° / {Math.round(day.min)}°
+                    </BloomText>
+                    <BloomText muted variant="small">
+                      Rain {Math.round(day.rain)}%
+                    </BloomText>
+                  </View>
+                ))}
+              </View>
+            ) : null}
+
+            <View style={styles.sectionHeader}>
+              <BloomText variant="section">Saved requests</BloomText>
+              <BloomText muted variant="small">
+                {savedCount} stored locally
               </BloomText>
-            )}
+            </View>
+            <View style={styles.exportRow}>
+              <BloomChip label="Export JSON" onPress={exportJson} />
+              <BloomChip label="Export CSV" onPress={exportCsv} />
+            </View>
           </View>
+        }
+        renderItem={({ item }) => {
+          const isEditing = editingId === item.id;
+          return (
+            <BloomCard style={styles.recordCard}>
+              <View style={styles.recordTop}>
+                <View style={styles.recordTitle}>
+                  <BloomText variant="section">{item.locationName}</BloomText>
+                  <BloomText muted variant="small">
+                    {item.startDate} to {item.endDate}
+                  </BloomText>
+                </View>
+                <Text style={styles.recordIcon}>{weatherIcon(item.days[0]?.code ?? 0)}</Text>
+              </View>
+              <BloomText muted variant="small">
+                Saved {new Date(item.createdAt).toLocaleString()}
+              </BloomText>
+              {isEditing ? (
+                <TextInput
+                  style={[
+                    styles.input,
+                    {
+                      borderColor: colors.border,
+                      backgroundColor: colors.surfaceMuted,
+                      color: colors.text,
+                    },
+                  ]}
+                  value={editingNotes}
+                  onChangeText={setEditingNotes}
+                  placeholder="Add reviewer notes"
+                  placeholderTextColor={colors.muted}
+                />
+              ) : (
+                <BloomText style={styles.recordNotes}>
+                  {item.notes || "No notes yet."}
+                </BloomText>
+              )}
+              <View style={styles.linkRow}>
+                {isEditing ? (
+                  <BloomChip label="Save edit" active onPress={() => updateNotes(item.id)} />
+                ) : (
+                  <BloomChip label="Edit" onPress={() => beginEdit(item)} />
+                )}
+                <BloomChip label="Map" onPress={() => openUrl(mapUrl(item))} />
+                <BloomChip label="Delete" onPress={() => deleteRecord(item.id)} />
+              </View>
+            </BloomCard>
+          );
+        }}
+        ListEmptyComponent={
+          <BloomCard muted style={styles.emptyCard}>
+            <BloomText muted>No saved weather requests yet.</BloomText>
+          </BloomCard>
         }
         contentContainerStyle={styles.content}
       />
@@ -523,38 +451,132 @@ export default function HomeScreen() {
   );
 }
 
-function hydrateHabits(saved: EditableHabit[]) {
-  return saved.map((habit) => ({
-    ...habit,
-    icon: habit.icon ?? habitIcons[habit.id] ?? "🌱",
-    count: habit.count ?? 0,
-    streak: habit.streak ?? 0,
-    isCustom: habit.isCustom ?? habit.id.startsWith("custom_"),
-  }));
-}
-
-function isCustomHabit(habit: EditableHabit) {
-  return habit.isCustom || habit.id.startsWith("custom_");
-}
-
-function getGreeting() {
-  const hour = new Date().getHours();
-  if (hour < 12) return "Good morning";
-  if (hour < 18) return "Good afternoon";
-  return "Good evening";
-}
-
-function resetCountsForNewDay(saved: EditableHabit[]) {
-  const today = getDateKey();
-  return saved.map((habit) =>
-    habit.lastCompletedDate === today ? habit : { ...habit, count: 0 }
+async function geocodeLocation(location: string): Promise<GeocodeResult> {
+  const response = await fetch(
+    `${OPEN_METEO_GEOCODE}?name=${encodeURIComponent(location)}&count=1&language=en&format=json`
   );
+  if (!response.ok) throw new Error("The location lookup failed. Try again.");
+  const data = await response.json();
+  const place = data.results?.[0];
+  if (!place) throw new Error("City or location not found. Try a nearby city or ZIP code.");
+  return place;
 }
 
-function getDateKey(offsetDays = 0) {
+async function fetchWeatherRecord(
+  place: GeocodeResult,
+  startDate: string,
+  endDate: string
+): Promise<WeatherRecord> {
+  const params = new URLSearchParams({
+    latitude: String(place.latitude),
+    longitude: String(place.longitude),
+    current_weather: "true",
+    daily:
+      "weathercode,temperature_2m_max,temperature_2m_min,windspeed_10m_max,precipitation_probability_max",
+    temperature_unit: "fahrenheit",
+    windspeed_unit: "mph",
+    timezone: "auto",
+    start_date: startDate,
+    end_date: endDate,
+  });
+  const response = await fetch(`${OPEN_METEO_FORECAST}?${params.toString()}`);
+  if (!response.ok) throw new Error("The weather API request failed. Please try later.");
+  const data = (await response.json()) as ForecastResponse;
+  if (!data.daily?.time?.length) throw new Error("No weather data was returned for that range.");
+
+  return {
+    id: "preview",
+    locationName: formatPlace(place),
+    latitude: place.latitude,
+    longitude: place.longitude,
+    startDate,
+    endDate,
+    createdAt: new Date().toISOString(),
+    notes: "Created from live Open-Meteo weather data.",
+    days: data.daily.time.map((date, index) => ({
+      date,
+      max: data.daily?.temperature_2m_max[index] ?? 0,
+      min: data.daily?.temperature_2m_min[index] ?? 0,
+      code: data.daily?.weathercode[index] ?? 0,
+      wind: data.daily?.windspeed_10m_max[index] ?? 0,
+      rain: data.daily?.precipitation_probability_max[index] ?? 0,
+    })),
+  };
+}
+
+function validateSearch(location: string, startDate: string, endDate: string) {
+  if (!location) return "Enter a location first.";
+  if (!isDateKey(startDate) || !isDateKey(endDate)) {
+    return "Dates must use YYYY-MM-DD format.";
+  }
+  if (new Date(startDate) > new Date(endDate)) {
+    return "Start date must be before or equal to end date.";
+  }
+  return "";
+}
+
+function formatPlace(place: GeocodeResult) {
+  return [place.name, place.admin1, place.country].filter(Boolean).join(", ");
+}
+
+function isDateKey(value: string) {
+  return /^\d{4}-\d{2}-\d{2}$/.test(value) && !Number.isNaN(new Date(value).getTime());
+}
+
+function getDateOffset(days: number) {
   const date = new Date();
-  date.setDate(date.getDate() + offsetDays);
+  date.setDate(date.getDate() + days);
   return date.toISOString().slice(0, 10);
+}
+
+function formatShortDate(date: string) {
+  return new Date(`${date}T12:00:00`).toLocaleDateString(undefined, {
+    month: "short",
+    day: "numeric",
+  });
+}
+
+function average(values: number[]) {
+  if (!values.length) return 0;
+  return values.reduce((sum, value) => sum + value, 0) / values.length;
+}
+
+function csvCell(value: string | number) {
+  return `"${String(value).replace(/"/g, '""')}"`;
+}
+
+function mapUrl(record: Pick<WeatherRecord, "latitude" | "longitude">) {
+  return `https://www.google.com/maps/search/?api=1&query=${record.latitude},${record.longitude}`;
+}
+
+function youtubeUrl(locationName: string) {
+  return `https://www.youtube.com/results?search_query=${encodeURIComponent(`${locationName} travel weather`)}`;
+}
+
+function openUrl(url: string) {
+  Linking.openURL(url).catch(() => {
+    if (Platform.OS !== "web") Alert.alert("Unable to open link", url);
+  });
+}
+
+function weatherIcon(code: number) {
+  if ([0, 1].includes(code)) return "☀️";
+  if ([2, 3].includes(code)) return "⛅";
+  if ([45, 48].includes(code)) return "🌫️";
+  if ([51, 53, 55, 61, 63, 65, 80, 81, 82].includes(code)) return "🌧️";
+  if ([71, 73, 75, 77, 85, 86].includes(code)) return "❄️";
+  if ([95, 96, 99].includes(code)) return "⛈️";
+  return "🌤️";
+}
+
+function weatherLabel(code: number) {
+  if ([0, 1].includes(code)) return "Mostly clear";
+  if ([2, 3].includes(code)) return "Cloudy";
+  if ([45, 48].includes(code)) return "Foggy";
+  if ([51, 53, 55, 61, 63, 65, 80, 81, 82].includes(code)) return "Rain possible";
+  if ([71, 73, 75, 77, 85, 86].includes(code)) return "Snow possible";
+  if ([95, 96, 99].includes(code)) return "Thunderstorms possible";
+  return "Changing conditions";
 }
 
 const styles = StyleSheet.create({
@@ -562,183 +584,119 @@ const styles = StyleSheet.create({
     paddingBottom: 0,
   },
   content: {
-    paddingBottom: 90,
+    paddingBottom: 96,
+  },
+  hero: {
+    marginTop: 4,
   },
   subtitle: {
-    marginTop: 4,
+    marginTop: 8,
     marginBottom: 16,
   },
-  summaryCard: {
-    marginBottom: 16,
-  },
-  dashboardStats: {
-    flexDirection: "row",
-    gap: 10,
-    marginTop: 14,
-  },
-  miniStat: {
-    flex: 1,
-    borderRadius: 14,
-    paddingHorizontal: 12,
-    paddingVertical: 10,
-  },
-  miniStatText: {
-    marginTop: 2,
-  },
-  tipStrip: {
-    borderRadius: 14,
-    padding: 12,
-    marginTop: 10,
-  },
-  statGrid: {
-    display: "none",
-    flexDirection: "row",
-    gap: 10,
+  searchCard: {
     marginBottom: 12,
   },
-  statCard: {
-    flex: 1,
-  },
-  statName: {
-    marginTop: 4,
-  },
-  focusCard: {
-    marginBottom: 16,
-  },
-  focusTitle: {
-    marginTop: 4,
-  },
-  toastCard: {
-    marginBottom: 12,
-  },
-  summaryTop: {
-    flexDirection: "row",
-    justifyContent: "space-between",
-    alignItems: "center",
-  },
-  actionsBox: {
-    alignItems: "flex-end",
-  },
-  progressTrack: {
-    height: 10,
-    borderRadius: 999,
-    overflow: "hidden",
-    marginTop: 14,
-  },
-  progressFill: {
-    height: "100%",
-    borderRadius: 999,
-  },
-  summaryFooter: {
-    marginTop: 10,
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "space-between",
-  },
-  resetLink: {
-    fontSize: 12,
-    fontWeight: "800",
-  },
-  tipCard: {
-    display: "none",
-    marginBottom: 14,
-  },
-  customCard: {
-    marginBottom: 18,
-  },
-  customInput: {
+  input: {
     minHeight: 46,
     borderWidth: 1,
     borderRadius: 12,
-    paddingHorizontal: 14,
+    paddingHorizontal: 12,
     fontSize: 15,
-    marginTop: 12,
-    marginBottom: 10,
+    marginTop: 10,
   },
-  tipText: {
-    marginTop: 4,
-  },
-  levelRow: {
+  dateRow: {
     flexDirection: "row",
+    gap: 10,
+    marginTop: 10,
+  },
+  dateInput: {
+    flex: 1,
+    minHeight: 44,
+    borderWidth: 1,
+    borderRadius: 12,
+    paddingHorizontal: 10,
+    fontSize: 14,
+  },
+  actionRow: {
+    flexDirection: "row",
+    gap: 10,
+    marginTop: 12,
+  },
+  actionButton: {
+    flex: 1,
+  },
+  summaryCard: {
+    marginBottom: 12,
+  },
+  summaryText: {
+    marginTop: 6,
+  },
+  messageCard: {
+    marginBottom: 12,
+    borderWidth: 1,
+  },
+  weatherCard: {
+    marginBottom: 12,
+  },
+  weatherHeader: {
+    flexDirection: "row",
+    justifyContent: "space-between",
+    gap: 12,
+  },
+  weatherIcon: {
+    fontSize: 44,
+  },
+  linkRow: {
+    flexDirection: "row",
+    flexWrap: "wrap",
     gap: 8,
+    marginTop: 12,
+  },
+  forecastGrid: {
+    flexDirection: "row",
+    flexWrap: "wrap",
+    gap: 10,
     marginBottom: 16,
   },
-  levelChip: {
-    flex: 1,
-    paddingHorizontal: 0,
+  dayCard: {
+    width: "48%",
+    borderWidth: 1,
+    borderRadius: 12,
+    padding: 12,
   },
-  comingSoonCard: {
+  dayIcon: {
+    fontSize: 28,
+    marginBottom: 6,
+  },
+  sectionHeader: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
     marginBottom: 10,
   },
-  sectionHeading: {
-    marginBottom: 2,
-  },
-  loadingText: {
-    marginTop: 16,
-  },
-  habitCard: {
-    borderWidth: 1,
-    borderRadius: 18,
-    marginTop: 12,
-    overflow: "hidden",
-    shadowColor: "#18332B",
-    shadowOpacity: 0.05,
-    shadowRadius: 10,
-    shadowOffset: { width: 0, height: 5 },
-    elevation: 1,
-  },
-  habitTapArea: {
+  exportRow: {
     flexDirection: "row",
-    alignItems: "center",
-    padding: 15,
+    gap: 8,
+    marginBottom: 10,
   },
-  habitIcon: {
-    width: 38,
-    height: 38,
-    borderRadius: 19,
-    alignItems: "center",
-    justifyContent: "center",
-    marginRight: 12,
+  recordCard: {
+    marginTop: 10,
   },
-  habitEmoji: {
-    fontSize: 21,
-  },
-  habitBody: {
-    flex: 1,
-    paddingRight: 10,
-  },
-  inlineInput: {
-    minHeight: 38,
-    borderWidth: 1,
-    borderRadius: 10,
-    paddingHorizontal: 10,
-    fontSize: 15,
-    fontWeight: "700",
-    marginBottom: 4,
-  },
-  customActions: {
+  recordTop: {
     flexDirection: "row",
-    justifyContent: "flex-end",
+    justifyContent: "space-between",
     gap: 10,
-    borderTopWidth: 1,
-    paddingHorizontal: 14,
-    paddingVertical: 10,
   },
-  customActionButton: {
-    minHeight: 34,
-    minWidth: 68,
-    alignItems: "center",
-    justifyContent: "center",
+  recordTitle: {
+    flex: 1,
   },
-  customActionText: {
-    fontSize: 12,
-    fontWeight: "800",
+  recordIcon: {
+    fontSize: 30,
   },
-  countPill: {
-    minWidth: 42,
-    height: 34,
-    borderRadius: 17,
-    alignItems: "center",
-    justifyContent: "center",
+  recordNotes: {
+    marginTop: 8,
+  },
+  emptyCard: {
+    marginTop: 10,
   },
 });

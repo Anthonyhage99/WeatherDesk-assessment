@@ -1,50 +1,53 @@
-# Welcome to your Expo app 👋
+# WeatherDesk
 
-This is an [Expo](https://expo.dev) project created with [`create-expo-app`](https://www.npmjs.com/package/create-expo-app).
+WeatherDesk is my submission for the AI Engineer Intern technical assessment. It is built with Expo Router, React Native, TypeScript, and AsyncStorage, and it runs on the web first while still being compatible with Expo mobile previews.
 
-## Get started
+## Completed Assessment
 
-1. Install dependencies
+I completed both Tech Assessment #1 and Tech Assessment #2 at an intern level:
 
-   ```bash
-   npm install
-   ```
+- Frontend weather app with location search, current-location lookup, live weather data, weather icons, responsive cards, five-day forecast, and graceful error messages.
+- Backend-style persistence using AsyncStorage as a local database layer with create, read, update, and delete operations for saved weather requests.
+- Data export to JSON and CSV.
+- Additional API integrations through Google Maps and YouTube links for each searched location.
 
-2. Start the app
+## APIs Used
 
-   ```bash
-   npx expo start
-   ```
+- Open-Meteo Geocoding API: converts city, ZIP, landmark, or town input into coordinates.
+- Open-Meteo Forecast API: returns live current and daily forecast data.
+- Browser Geolocation API: lets the user request weather for their current location.
+- Google Maps URL integration: opens the saved location on a map.
+- YouTube search URL integration: opens travel/weather videos for the selected location.
 
-In the output, you'll find options to open the app in a
+## Features
 
-- [development build](https://docs.expo.dev/develop/development-builds/introduction/)
-- [Android emulator](https://docs.expo.dev/workflow/android-studio-emulator/)
-- [iOS simulator](https://docs.expo.dev/workflow/ios-simulator/)
-- [Expo Go](https://expo.dev/go), a limited sandbox for trying out app development with Expo
+- Search by city, town, landmark, or ZIP/postal code.
+- Use current browser location.
+- Validate location and date range input.
+- Show current conditions, wind, rain chance, and five-day forecast.
+- Save weather requests locally.
+- Read previous saved requests.
+- Update reviewer notes on saved records.
+- Delete saved records.
+- Export saved records as JSON or CSV.
+- Includes my name and PM Accelerator informational details in the app header.
 
-You can start developing by editing the files inside the **app** directory. This project uses [file-based routing](https://docs.expo.dev/router/introduction).
+## Run Locally
 
-## Get a fresh project
-
-When you're ready, run:
+Install dependencies:
 
 ```bash
-npm run reset-project
+npm install
 ```
 
-This command will move the starter code to the **app-example** directory and create a blank **app** directory where you can start developing.
+Start the web app:
 
-## Learn more
+```bash
+npm run web
+```
 
-To learn more about developing your project with Expo, look at the following resources:
+Then open the Expo web URL shown in the terminal.
 
-- [Expo documentation](https://docs.expo.dev/): Learn fundamentals, or go into advanced topics with our [guides](https://docs.expo.dev/guides).
-- [Learn Expo tutorial](https://docs.expo.dev/tutorial/introduction/): Follow a step-by-step tutorial where you'll create a project that runs on Android, iOS, and the web.
+## Notes
 
-## Join the community
-
-Join our community of developers creating universal apps.
-
-- [Expo on GitHub](https://github.com/expo/expo): View our open source platform and contribute.
-- [Discord community](https://chat.expo.dev): Chat with Expo users and ask questions.
+No API key is required. Open-Meteo is free and does not require authentication for this assessment use case.
