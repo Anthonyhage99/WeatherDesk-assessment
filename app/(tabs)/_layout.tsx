@@ -44,47 +44,31 @@ export default function TabLayout() {
         }}
       />
 
-      {/* 2. AI TIPS */}
       <Tabs.Screen
         name="ai"
         options={{
-          title: "AI Coach",
-          tabBarIcon: ({ color }) => (
-            <IconSymbol size={28} name="brain.head.profile" color={color} />
-          ),
+          href: null,
         }}
       />
 
-      {/* 3. LOG */}
       <Tabs.Screen
         name="log"
         options={{
-          title: "Log",
-          tabBarIcon: ({ color }) => (
-            <IconSymbol size={28} name="square.and.pencil" color={color} />
-          ),
+          href: null,
         }}
       />
 
-      {/* 4. HISTORY */}
       <Tabs.Screen
         name="history"
         options={{
-          title: "History",
-          tabBarIcon: ({ color }) => (
-            <IconSymbol size={28} name="clock.fill" color={color} />
-          ),
+          href: null,
         }}
       />
 
-      {/* 5. ACHIEVEMENTS / MEDALS */}
       <Tabs.Screen
         name="achievements"
         options={{
-          title: "Medals",
-          tabBarIcon: ({ color }) => (
-            <IconSymbol size={28} name="rosette" color={color} />
-          ),
+          href: null,
         }}
       />
 
