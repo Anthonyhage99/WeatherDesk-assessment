@@ -229,7 +229,7 @@ export default function HomeScreen() {
         ListHeaderComponent={
           <View>
             <BloomText variant="label" muted>
-              AI Engineer Intern Technical Assessment
+              Weather app project
             </BloomText>
             <BloomText variant="hero" style={styles.hero}>
               WeatherDesk

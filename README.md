@@ -1,38 +1,30 @@
 # WeatherDesk
 
-WeatherDesk is my submission for the AI Engineer Intern technical assessment. It is built with Expo Router, React Native, TypeScript, and AsyncStorage, and it runs on the web first while still being compatible with Expo mobile previews.
+WeatherDesk is a web-first weather app I built with Expo Router, React Native, TypeScript, and AsyncStorage. It lets someone check live weather for a place they type in, use their current location, save previous searches, and export the saved data.
 
-## Completed Assessment
+## What It Does
 
-I completed both Tech Assessment #1 and Tech Assessment #2 at an intern level:
-
-- Frontend weather app with location search, current-location lookup, live weather data, weather icons, responsive cards, five-day forecast, and graceful error messages.
-- Backend-style persistence using AsyncStorage as a local database layer with create, read, update, and delete operations for saved weather requests.
-- Data export to JSON and CSV.
-- Additional API integrations through Google Maps and YouTube links for each searched location.
+- Search by city, town, ZIP/postal code, or landmark.
+- Use the browser's current location.
+- Show live weather from Open-Meteo.
+- Display current conditions, wind, rain chance, and a five-day forecast.
+- Save weather searches locally.
+- View, edit, and delete saved searches.
+- Export saved searches as JSON or CSV.
+- Open related Google Maps and YouTube results for a location.
 
 ## APIs Used
 
-- Open-Meteo Geocoding API: converts city, ZIP, landmark, or town input into coordinates.
-- Open-Meteo Forecast API: returns live current and daily forecast data.
-- Browser Geolocation API: lets the user request weather for their current location.
-- Google Maps URL integration: opens the saved location on a map.
-- YouTube search URL integration: opens travel/weather videos for the selected location.
+- Open-Meteo Geocoding API for turning a place name into coordinates.
+- Open-Meteo Forecast API for real weather and forecast data.
+- Browser Geolocation API for current-location weather.
+- Google Maps and YouTube links for extra location context.
 
-## Features
+## Project Background
 
-- Search by city, town, landmark, or ZIP/postal code.
-- Use current browser location.
-- Validate location and date range input.
-- Show current conditions, wind, rain chance, and five-day forecast.
-- Save weather requests locally.
-- Read previous saved requests.
-- Update reviewer notes on saved records.
-- Delete saved records.
-- Export saved records as JSON or CSV.
-- Includes my name and PM Accelerator informational details in the app header.
+I started this from an earlier Expo app I had already built, then changed the main flow into a weather app. I kept the reusable layout pieces that were already working and replaced the home experience with live weather search, saved requests, CRUD actions, and export options.
 
-## Run Locally
+## How To Run It
 
 Install dependencies:
 
@@ -50,4 +42,4 @@ Then open the Expo web URL shown in the terminal.
 
 ## Notes
 
-No API key is required. Open-Meteo is free and does not require authentication for this assessment use case.
+No API key is needed. Open-Meteo is free for this use case, so the app should run after installing packages.
